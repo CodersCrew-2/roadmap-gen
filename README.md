@@ -2,6 +2,8 @@
 
 Generates personalized growth roadmaps (sports, creative, academics, tech, business, research) as structured graph JSON.
 
+https://github.com/user-attachments/assets/c47fed5d-095a-4501-9cb4-f2fdc58c3f99
+
 ## Stack
 
 - Python 3.13 / FastAPI / Uvicorn
