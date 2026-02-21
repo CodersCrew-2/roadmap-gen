@@ -1,0 +1,489 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Roadmap Gen</title>
+<script src="https://unpkg.com/vis-network@9.1.9/standalone/umd/vis-network.min.js"></script>
+<style>
+  :root {
+    --bg: #0f1117;
+    --surface: #1a1d27;
+    --surface2: #242836;
+    --border: #2e3348;
+    --text: #e1e4ed;
+    --text2: #8b90a5;
+    --accent: #6c63ff;
+    --accent2: #4ecdc4;
+    --green: #4ade80;
+    --red: #f87171;
+    --yellow: #fbbf24;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: 'Inter', system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--text); min-height: 100vh; }
+
+  /* ── Header ──────────────────────────────── */
+  header { background: var(--surface); border-bottom: 1px solid var(--border); padding: 16px 24px; display: flex; align-items: center; gap: 12px; }
+  header h1 { font-size: 20px; font-weight: 700; }
+  header h1 span { color: var(--accent); }
+  header .subtitle { color: var(--text2); font-size: 13px; margin-left: auto; }
+
+  /* ── Layout ──────────────────────────────── */
+  .app { display: flex; height: calc(100vh - 57px); overflow: hidden; }
+  .sidebar { width: 340px; min-width: 340px; background: var(--surface); border-right: 1px solid var(--border); display: flex; flex-direction: column; overflow-y: auto; }
+  .main { flex: 1; display: flex; flex-direction: column; overflow: hidden; min-height: 0; }
+
+  /* ── Form ─────────────────────────────────── */
+  .form-section { padding: 20px; }
+  .form-section h2 { font-size: 14px; text-transform: uppercase; letter-spacing: 1px; color: var(--text2); margin-bottom: 16px; }
+  .field { margin-bottom: 14px; }
+  .field label { display: block; font-size: 12px; color: var(--text2); margin-bottom: 4px; font-weight: 500; }
+  .field input, .field select, .field textarea { width: 100%; padding: 8px 12px; background: var(--surface2); border: 1px solid var(--border); border-radius: 6px; color: var(--text); font-size: 14px; outline: none; }
+  .field input:focus, .field select:focus, .field textarea:focus { border-color: var(--accent); }
+  .field textarea { resize: vertical; min-height: 60px; }
+  .row { display: flex; gap: 10px; }
+  .row .field { flex: 1; }
+  .toggle-adv { background: none; border: none; color: var(--accent); cursor: pointer; font-size: 12px; margin-bottom: 12px; padding: 0; }
+  .advanced { display: none; }
+  .advanced.open { display: block; }
+  .btn { width: 100%; padding: 12px; background: var(--accent); color: #fff; border: none; border-radius: 8px; font-size: 15px; font-weight: 600; cursor: pointer; transition: opacity .15s; }
+  .btn:hover { opacity: 0.9; }
+  .btn:disabled { opacity: 0.4; cursor: not-allowed; }
+
+  /* ── Console ──────────────────────────────── */
+  .console { background: #0a0c10; border-top: 1px solid var(--border); flex: 0 0 auto; max-height: 160px; display: flex; flex-direction: column; }
+  .console-header { padding: 8px 20px 4px; display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+  .console-header .dot { width: 8px; height: 8px; border-radius: 50%; }
+  .console-header span { font-size: 12px; color: var(--text2); text-transform: uppercase; letter-spacing: 1px; }
+  .console-body { padding: 0 20px 8px; overflow-y: auto; font-family: 'JetBrains Mono', 'Fira Code', monospace; font-size: 12px; line-height: 1.7; flex: 1; min-height: 0; }
+  .log-line { display: flex; align-items: flex-start; gap: 8px; }
+  .log-line .time { color: var(--text2); flex-shrink: 0; }
+  .log-line.info .msg { color: var(--accent2); }
+  .log-line.step .msg { color: var(--green); }
+  .log-line.error .msg { color: var(--red); }
+  .log-line.warn .msg { color: var(--yellow); }
+  .spinner { display: inline-block; width: 12px; height: 12px; border: 2px solid var(--accent); border-top-color: transparent; border-radius: 50%; animation: spin .6s linear infinite; margin-right: 4px; vertical-align: middle; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* ── Graph ────────────────────────────────── */
+  #graph-container { flex: 1; position: relative; min-height: 0; overflow: hidden; background: #FAFBFC; }
+  #graph-canvas { position: absolute; inset: 0; }
+  .graph-placeholder { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #94a3b8; font-size: 15px; flex-direction: column; gap: 8px; }
+  .graph-placeholder svg { width: 48px; height: 48px; opacity: .3; stroke: #94a3b8; }
+
+  /* ── Resource drawer ─────────────────────── */
+  .drawer-overlay { position: fixed; inset: 0; background: rgba(0,0,0,.5); opacity: 0; pointer-events: none; transition: opacity .2s; z-index: 90; }
+  .drawer-overlay.open { opacity: 1; pointer-events: auto; }
+  .drawer { position: fixed; top: 0; right: 0; width: 420px; max-width: 90vw; height: 100vh; background: var(--surface); border-left: 1px solid var(--border); transform: translateX(100%); transition: transform .25s ease; z-index: 100; display: flex; flex-direction: column; }
+  .drawer.open { transform: translateX(0); }
+  .drawer-head { padding: 20px; border-bottom: 1px solid var(--border); display: flex; align-items: flex-start; gap: 12px; }
+  .drawer-head .close-btn { background: none; border: none; color: var(--text2); cursor: pointer; font-size: 20px; margin-left: auto; line-height: 1; padding: 4px; }
+  .drawer-head h3 { font-size: 16px; font-weight: 600; }
+  .drawer-head .meta { font-size: 12px; color: var(--text2); margin-top: 4px; }
+  .drawer-head .badge { display: inline-block; padding: 2px 8px; border-radius: 4px; font-size: 11px; font-weight: 600; text-transform: uppercase; }
+  .badge-beginner { background: #16a34a22; color: #4ade80; }
+  .badge-intermediate { background: #eab30822; color: #fbbf24; }
+  .badge-advanced { background: #ef444422; color: #f87171; }
+  .drawer-body { flex: 1; overflow-y: auto; padding: 20px; }
+  .drawer-body p { font-size: 14px; color: var(--text2); line-height: 1.6; margin-bottom: 16px; }
+  .res-heading { font-size: 12px; text-transform: uppercase; letter-spacing: 1px; color: var(--text2); margin-bottom: 12px; }
+  .res-card { background: var(--surface2); border: 1px solid var(--border); border-radius: 8px; padding: 12px; margin-bottom: 10px; text-decoration: none; display: block; transition: border-color .15s; }
+  .res-card:hover { border-color: var(--accent); }
+  .res-card .res-title { font-size: 14px; color: var(--text); font-weight: 500; margin-bottom: 4px; }
+  .res-card .res-meta { font-size: 11px; color: var(--text2); display: flex; gap: 8px; align-items: center; }
+  .res-type { padding: 1px 6px; border-radius: 3px; background: var(--border); font-size: 10px; text-transform: uppercase; }
+  .no-resources { color: var(--text2); font-size: 13px; font-style: italic; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>Roadmap <span>Gen</span></h1>
+  <div class="subtitle">AI-powered growth roadmaps</div>
+</header>
+
+<div class="app">
+  <!-- ── Left sidebar: Form ── -->
+  <div class="sidebar">
+    <div class="form-section">
+      <h2>Profile</h2>
+      <div class="field">
+        <label>Domain</label>
+        <select id="domain">
+          <option value="tech">Tech</option>
+          <option value="business">Business</option>
+          <option value="academics">Academics</option>
+          <option value="creative">Creative</option>
+          <option value="sports">Sports</option>
+        </select>
+      </div>
+      <div class="field">
+        <label>Goal</label>
+        <textarea id="goal" placeholder="e.g. Become a backend engineer"></textarea>
+      </div>
+      <div class="field">
+        <label>Current Level</label>
+        <select id="current_level">
+          <option value="beginner">Beginner</option>
+          <option value="intermediate">Intermediate</option>
+          <option value="advanced">Advanced</option>
+        </select>
+      </div>
+      <div class="field">
+        <label>Skills (comma separated)</label>
+        <input type="text" id="skills" placeholder="e.g. python, sql, git" />
+      </div>
+      <div class="row">
+        <div class="field">
+          <label>Timeline (months)</label>
+          <input type="number" id="timeline_months" value="6" min="1" max="60" />
+        </div>
+        <div class="field">
+          <label>Daily hours</label>
+          <input type="number" id="daily_hours" value="3" min="1" max="16" />
+        </div>
+      </div>
+
+      <button class="toggle-adv" onclick="document.getElementById('adv').classList.toggle('open')">+ Advanced options</button>
+      <div id="adv" class="advanced">
+        <div class="row">
+          <div class="field">
+            <label>Experience (years)</label>
+            <input type="number" id="experience_years" min="0" />
+          </div>
+          <div class="field">
+            <label>Age</label>
+            <input type="number" id="age" min="10" />
+          </div>
+        </div>
+        <div class="field">
+          <label>Location</label>
+          <input type="text" id="location" placeholder="e.g. remote, India" />
+        </div>
+        <div class="field">
+          <label>Constraints (comma separated)</label>
+          <input type="text" id="constraints" placeholder="e.g. no paid courses" />
+        </div>
+        <div class="field">
+          <label>Resources access (comma separated)</label>
+          <input type="text" id="resources_access" placeholder="e.g. laptop, internet" />
+        </div>
+      </div>
+
+      <button class="btn" id="generate-btn" onclick="generate()">Generate Roadmap</button>
+    </div>
+  </div>
+
+  <!-- ── Main area ── -->
+  <div class="main">
+    <div id="graph-container">
+      <div id="graph-canvas"></div>
+      <div class="graph-placeholder" id="placeholder">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+          <path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/>
+        </svg>
+        <span>Your roadmap will appear here</span>
+      </div>
+    </div>
+    <div class="console" id="console">
+      <div class="console-header">
+        <div class="dot" id="status-dot" style="background:var(--text2)"></div>
+        <span>Pipeline Log</span>
+      </div>
+      <div class="console-body" id="log"></div>
+    </div>
+  </div>
+</div>
+
+<!-- ── Resource drawer ── -->
+<div class="drawer-overlay" id="drawer-overlay" onclick="closeDrawer()"></div>
+<div class="drawer" id="drawer">
+  <div class="drawer-head">
+    <div>
+      <h3 id="drawer-title"></h3>
+      <div class="meta" id="drawer-meta"></div>
+    </div>
+    <button class="close-btn" onclick="closeDrawer()">&times;</button>
+  </div>
+  <div class="drawer-body">
+    <p id="drawer-desc"></p>
+    <div class="res-heading">Learning Resources</div>
+    <div id="drawer-resources"></div>
+  </div>
+</div>
+
+<script>
+const NODE_STYLES = {
+  main: { bg: '#F5CB5C', border: '#E2B93B', font: '#2B2D2F' },
+  sub:  { bg: '#FFFFFF', border: '#CBD5E1', font: '#2B2D2F' },
+  done: '#16A34A',
+};
+
+let graphData = null;
+let network = null;
+
+function ts() {
+  return new Date().toLocaleTimeString('en-US', { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' });
+}
+
+function log(msg, cls = 'info') {
+  const el = document.getElementById('log');
+  const line = document.createElement('div');
+  line.className = `log-line ${cls}`;
+  line.innerHTML = `<span class="time">${ts()}</span><span class="msg">${msg}</span>`;
+  el.appendChild(line);
+  el.scrollTop = el.scrollHeight;
+}
+
+function setStatus(color) {
+  document.getElementById('status-dot').style.background = color;
+}
+
+function buildProfile() {
+  const csv = v => v ? v.split(',').map(s => s.trim()).filter(Boolean) : [];
+  const num = v => v ? parseInt(v) : null;
+  return {
+    domain: document.getElementById('domain').value,
+    goal: document.getElementById('goal').value,
+    current_level: document.getElementById('current_level').value,
+    skills: csv(document.getElementById('skills').value),
+    experience_years: num(document.getElementById('experience_years').value),
+    timeline_months: num(document.getElementById('timeline_months').value),
+    daily_hours: num(document.getElementById('daily_hours').value),
+    age: num(document.getElementById('age').value),
+    location: document.getElementById('location').value || null,
+    constraints: csv(document.getElementById('constraints').value),
+    resources_access: csv(document.getElementById('resources_access').value),
+    preferences: null,
+  };
+}
+
+async function generate() {
+  const profile = buildProfile();
+  if (!profile.goal.trim()) { alert('Please enter a goal'); return; }
+
+  const btn = document.getElementById('generate-btn');
+  btn.disabled = true;
+  btn.textContent = 'Generating...';
+  document.getElementById('log').innerHTML = '';
+  document.getElementById('placeholder').style.display = 'none';
+  setStatus('var(--yellow)');
+  log('Starting roadmap generation...');
+
+  try {
+    const resp = await fetch('/v1/roadmaps/stream', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ profile }),
+    });
+
+    const reader = resp.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+
+      const parts = buffer.split('\n\n');
+      buffer = parts.pop();
+
+      for (const part of parts) {
+        const dataLine = part.split('\n').find(l => l.startsWith('data: '));
+        if (!dataLine) continue;
+        const json = dataLine.slice(6);
+        if (json === '{}') continue;
+
+        try {
+          const evt = JSON.parse(json);
+          handleEvent(evt);
+        } catch (_) {}
+      }
+    }
+  } catch (err) {
+    log(`Connection error: ${err.message}`, 'error');
+    setStatus('var(--red)');
+  }
+
+  btn.disabled = false;
+  btn.textContent = 'Generate Roadmap';
+}
+
+function handleEvent(evt) {
+  switch (evt.event) {
+    case 'info':
+      log(evt.message);
+      break;
+    case 'step':
+      log(`<strong>${evt.label}</strong> — ${evt.message}`, 'step');
+      break;
+    case 'error':
+      log(evt.message, 'error');
+      setStatus('var(--red)');
+      break;
+    case 'result':
+      log('Roadmap ready!', 'step');
+      setStatus('var(--green)');
+      graphData = evt.graph;
+      renderGraph(evt.graph);
+      break;
+  }
+}
+
+function renderGraph(graph) {
+  const nodeMap = {};
+  graph.nodes.forEach(n => nodeMap[n.id] = n);
+
+  const childIds = new Set(graph.edges.map(e => e.target));
+  const parentIds = new Set(graph.edges.map(e => e.source));
+
+  const adj = {};
+  graph.edges.forEach(e => {
+    (adj[e.source] ||= []).push(e.target);
+  });
+
+  function spanTreeEdges(graph) {
+    const visited = new Set();
+    const tree = new Set();
+    const roots = graph.nodes.filter(n => !childIds.has(n.id));
+    if (roots.length === 0 && graph.nodes.length > 0) roots.push(graph.nodes[0]);
+
+    function dfs(id) {
+      visited.add(id);
+      for (const child of (adj[id] || [])) {
+        const key = id + '->' + child;
+        if (!visited.has(child)) {
+          tree.add(key);
+          dfs(child);
+        }
+      }
+    }
+    roots.forEach(r => { if (!visited.has(r.id)) dfs(r.id); });
+    graph.nodes.forEach(n => { if (!visited.has(n.id)) dfs(n.id); });
+    return tree;
+  }
+
+  const treeEdges = spanTreeEdges(graph);
+
+  const nodes = graph.nodes.map(n => {
+    const style = parentIds.has(n.id) ? NODE_STYLES.main : NODE_STYLES.sub;
+    return {
+      id: n.id,
+      label: n.label,
+      color: {
+        background: style.bg,
+        border: style.border,
+        highlight: { background: style.bg, border: '#6366F1' },
+        hover: { background: style.bg, border: '#6366F1' },
+      },
+      font: { color: style.font, size: 14, face: 'Inter, system-ui, sans-serif', bold: parentIds.has(n.id) },
+      shape: 'box',
+      margin: { top: 10, bottom: 10, left: 18, right: 18 },
+      borderWidth: style === NODE_STYLES.main ? 2 : 1,
+      borderWidthSelected: 2,
+      shapeProperties: { borderRadius: 6 },
+      shadow: false,
+      chosen: { node: false },
+    };
+  });
+
+  const edges = graph.edges.map(e => {
+    const key = e.source + '->' + e.target;
+    const isTree = treeEdges.has(key);
+    return {
+      from: e.source,
+      to: e.target,
+      arrows: { to: { enabled: false } },
+      dashes: [6, 4],
+      color: {
+        color: isTree ? '#93C5FD' : '#CBD5E1',
+        highlight: '#3B82F6',
+        hover: '#3B82F6',
+        opacity: isTree ? 1.0 : 0.4,
+      },
+      width: isTree ? 2 : 1,
+      smooth: isTree
+        ? { type: 'cubicBezier', forceDirection: 'vertical', roundness: 0.3 }
+        : { type: 'curvedCCW', roundness: 0.15 },
+      chosen: false,
+    };
+  });
+
+  const container = document.getElementById('graph-canvas');
+  const data = { nodes: new vis.DataSet(nodes), edges: new vis.DataSet(edges) };
+  const options = {
+    layout: {
+      hierarchical: {
+        direction: 'UD',
+        sortMethod: 'hubsize',
+        levelSeparation: 120,
+        nodeSpacing: 220,
+        treeSpacing: 260,
+        blockShifting: true,
+        edgeMinimization: true,
+        parentCentralization: true,
+      },
+    },
+    physics: false,
+    interaction: {
+      hover: true,
+      tooltipDelay: 200,
+      zoomView: true,
+      dragView: true,
+    },
+    edges: { width: 2 },
+  };
+
+  if (network) { network.destroy(); network = null; }
+  network = new vis.Network(container, data, options);
+
+  network.once('stabilizationIterationsDone', () => {
+    network.fit({ animation: { duration: 400, easingFunction: 'easeInOutQuad' } });
+  });
+  setTimeout(() => network.fit(), 500);
+
+  network.on('click', params => {
+    if (params.nodes.length) {
+      const nodeId = params.nodes[0];
+      const node = nodeMap[nodeId];
+      if (node) openDrawer(node);
+    }
+  });
+}
+
+function openDrawer(node) {
+  document.getElementById('drawer-title').textContent = node.label;
+  const diffClass = `badge-${node.difficulty}`;
+  document.getElementById('drawer-meta').innerHTML =
+    `<span class="badge ${diffClass}">${node.difficulty}</span> &middot; ${node.category} &middot; ${node.estimated_time}`;
+  document.getElementById('drawer-desc').textContent = node.description;
+
+  const resEl = document.getElementById('drawer-resources');
+  if (!node.resources || node.resources.length === 0) {
+    resEl.innerHTML = '<div class="no-resources">No resources available for this node.</div>';
+  } else {
+    resEl.innerHTML = node.resources.map(r => `
+      <a class="res-card" href="${r.url}" target="_blank" rel="noopener">
+        <div class="res-title">${r.title}</div>
+        <div class="res-meta">
+          <span class="res-type">${r.type}</span>
+          ${r.free ? '<span>Free</span>' : '<span>Paid</span>'}
+        </div>
+      </a>
+    `).join('');
+  }
+
+  document.getElementById('drawer').classList.add('open');
+  document.getElementById('drawer-overlay').classList.add('open');
+}
+
+function closeDrawer() {
+  document.getElementById('drawer').classList.remove('open');
+  document.getElementById('drawer-overlay').classList.remove('open');
+}
+
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closeDrawer(); });
+</script>
+</body>
+</html>

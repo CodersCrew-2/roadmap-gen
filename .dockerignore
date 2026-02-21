@@ -1,0 +1,12 @@
+.venv
+__pycache__
+*.py[cod]
+.git
+.gitignore
+.env
+.env.*
+.idea
+.vscode
+*.md
+!README.md
+.cursor
